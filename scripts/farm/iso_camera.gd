@@ -5,7 +5,7 @@ signal world_clicked(hit_pos: Vector3, collider: Object)
 
 var cam: Camera3D
 var target_pos: Vector3 = Vector3(0, 0, 0)
-var target_dist: float = 26.0
+var target_dist: float = 34.0
 var is_dragging: bool = false
 var drag_moved: float = 0.0
 var shake_amt: float = 0.0
@@ -53,9 +53,9 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			target_dist = clampf(target_dist - 2.2, 14.0, 40.0)
+			target_dist = clampf(target_dist - 3.0, 12.0, 72.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			target_dist = clampf(target_dist + 2.2, 14.0, 40.0)
+			target_dist = clampf(target_dist + 3.0, 12.0, 72.0)
 		elif event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
 			is_dragging = event.pressed
 		elif event.button_index == MOUSE_BUTTON_LEFT:

@@ -4,7 +4,6 @@ const TERRAIN_SHADER := preload("res://shaders/farm_terrain.gdshader")
 const WATER_SHADER := preload("res://shaders/water.gdshader")
 
 var iso_cam: IsoCamera
-var hud: FarmHud
 var torch_lights: Array[OmniLight3D] = []
 var day_mode: int = 0 # 0=Day, 1=Sunset, 2=Night
 
@@ -14,18 +13,16 @@ func _ready() -> void:
 	_build_initial_plots()
 	_build_multimesh_forest()
 	_spawn_starter_troops()
+	_spawn_live_villagers()
 
 	iso_cam = IsoCamera.new()
 	iso_cam.add_to_group("iso_camera")
 	add_child(iso_cam)
 	iso_cam.world_clicked.connect(_on_world_clicked)
 
-	hud = FarmHud.new()
-	add_child(hud)
-	hud.setup(self)
-
 	GameState.quality_changed.connect(_apply_quality)
 	_apply_day_mode()
+	Bridge.register_world(self)
 
 func _build_valley_ground() -> void:
 	var sb := StaticBody3D.new()
@@ -157,6 +154,46 @@ func _spawn_starter_troops() -> void:
 	spawn_troop("campesino", Vector3(7.5, 0.2, 2.0), true)
 	spawn_troop("arquera", Vector3(7.5, 0.2, -1.8), true)
 
+func _spawn_live_villagers() -> void:
+	# Living animated family/villager NPCs (Emma, María, Lupita, Dante) walking & idling!
+	var specs := [
+		["Emma",   "arquero",   Vector3(-7.5, 0.2, -7.2)],
+		["María",  "mago",      Vector3(-1.0, 0.2, -8.5)],
+		["Dante",  "caballero", Vector3( 5.0, 0.2, -7.8)]
+	]
+	for sp in specs:
+		var packed := AssetRegistry.get_scene(AssetRegistry.UNITS[sp[1]])
+		if packed == null: continue
+		var npc := Node3D.new()
+		npc.position = sp[2]
+		add_child(npc)
+		var m := packed.instantiate() as Node3D
+		npc.add_child(m)
+		var ap := _find_ap_rec(m)
+		if ap != null:
+			var rn := AssetRegistry.resolve_anim(ap, "Idle")
+			if rn != "" and ap.has_animation(rn):
+				var anim := ap.get_animation(rn)
+				anim.loop_mode = Animation.LOOP_LINEAR
+				ap.speed_scale = randf_range(0.86, 1.16)
+				ap.play(rn)
+				ap.seek(randf_range(0.0, maxf(0.1, anim.length)), true)
+		var lbl := Label3D.new()
+		lbl.text = str(sp[0])
+		lbl.position = Vector3(0, 2.35, 0)
+		lbl.font_size = 28
+		lbl.outline_size = 6
+		lbl.modulate = Color(1.0, 0.94, 0.65)
+		lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		npc.add_child(lbl)
+
+func _find_ap_rec(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer: return n
+	for c in n.get_children():
+		var f := _find_ap_rec(c)
+		if f != null: return f
+	return null
+
 func spawn_troop(troop_id: String, pos: Vector3, free_unit: bool = false) -> void:
 	var tdata: Dictionary = FarmData.TROOPS.get(troop_id, {})
 	if tdata.is_empty():
@@ -255,16 +292,17 @@ func _on_world_clicked(hit_pos: Vector3, collider: Object) -> void:
 		collider.take_damage(GameState.get_click_damage(), false)
 		iso_cam.trigger_shake(0.08)
 		return
-	# 2. Click Farm Plot -> Plant / Water / Fertilize / Harvest
+	# 2. Click Farm Plot -> Plant / Water / Fertilize / Harvest + notify Web UI
 	if collider is FarmPlot:
 		collider.interact_with_tool(GameState.active_tool, GameState.selected_crop)
+		Bridge.notify_plot_clicked(collider)
 		return
-	# 3. Click ANY 3D Placed Building -> Collect if ready OR open its full management modal!
+	# 3. Click ANY 3D Placed Building -> Collect if ready OR open its Web UI sheet!
 	if collider is PlacedBuilding:
 		if collider.is_ready:
 			collider.collect_output()
 		else:
-			hud.open_building_inspector(collider)
+			Bridge.notify_building_clicked(collider)
 		return
 	# 4. Plow a new 3D Farm Plot anywhere on owned valley land!
 	if GameState.active_tool == "plow":

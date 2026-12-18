@@ -16,6 +16,7 @@ AssetRegistry="*res://scripts/core/asset_registry.gd"
 FarmData="*res://scripts/core/farm_data.gd"
 GameState="*res://scripts/core/game_state.gd"
 AudioManager="*res://scripts/core/audio_manager.gd"
+Bridge="*res://scripts/core/bridge.gd"
 
 [display]
 
