@@ -5,8 +5,9 @@ const CROP_SHADER := preload("res://shaders/crop_glow.gdshader")
 
 var grid_coord: Vector2i = Vector2i.ZERO
 var crop_id: String = ""
-var growth_progress: float = 0.0 # 0.0 to 1.0
+var growth_progress: float = 0.0
 var is_watered: bool = false
+var is_fertilized: bool = false
 var current_stage: int = -1 # -1 empty, 0 sprout, 1 growing, 2 ready
 
 var soil_mesh: MeshInstance3D
@@ -20,13 +21,12 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 0
 
-	# Stylized raised tilled soil bed
 	soil_mesh = MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(2.25, 0.16, 2.25)
 	soil_mesh.mesh = bm
 	soil_mat = StandardMaterial3D.new()
-	soil_mat.albedo_color = Color(0.36, 0.25, 0.15)
+	soil_mat.albedo_color = Color(0.34, 0.24, 0.14)
 	soil_mat.roughness = 0.94
 	soil_mesh.material_override = soil_mat
 	soil_mesh.position = Vector3(0, 0.08, 0)
@@ -41,7 +41,7 @@ func _ready() -> void:
 
 	status_lbl = Label3D.new()
 	status_lbl.position = Vector3(0, 1.45, 0)
-	status_lbl.font_size = 28
+	status_lbl.font_size = 26
 	status_lbl.outline_size = 6
 	status_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	status_lbl.visible = false
@@ -50,17 +50,25 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if crop_id == "" or growth_progress >= 1.0:
 		return
-	var cdata: Dictionary = FarmData.CROPS.get(crop_id, {})
+	var cdata := FarmData.get_plant(crop_id)
 	if cdata.is_empty():
 		return
-	var grow_time := float(cdata["time"])
-	var speed_mult := 1.0
+	# Scale real-time seconds so fast crops take ~6-15s and late-game crops stay engaging
+	var raw_time := float(cdata.get("time", 20.0))
+	var effective_time := clampf(raw_time * GameState.time_scale_crops, 5.0, 90.0)
+	var speed_mult := 1.0 + float(GameState.talents["agronomo"]) * 0.15
 	if is_watered:
 		speed_mult *= 2.0
+	if is_fertilized:
+		speed_mult *= 1.75
+	# Season bonus/penalty from original Villa Cosecha
+	var seas: Array = cdata.get("sea", [])
+	if not seas.is_empty():
+		speed_mult *= (1.25 if seas.has(GameState.get_season_id()) else 0.72)
 	if crop_id == "calabaza" and GameState.is_night:
-		speed_mult *= 2.0 # Authentic Villa Cosecha rule: Calabaza grows 2x at night!
+		speed_mult *= 2.0
 
-	growth_progress = minf(1.0, growth_progress + (delta * speed_mult) / grow_time)
+	growth_progress = minf(1.0, growth_progress + (delta * speed_mult) / effective_time)
 	var new_stage := 2 if growth_progress >= 1.0 else (1 if growth_progress >= 0.45 else 0)
 	if new_stage != current_stage:
 		current_stage = new_stage
@@ -73,6 +81,9 @@ func interact_with_tool(tool_name: String, selected_crop: String) -> void:
 	if tool_name == "water":
 		water()
 		return
+	if tool_name == "fertilize":
+		fertilize()
+		return
 	if crop_id == "":
 		plant(selected_crop)
 	elif not is_watered:
@@ -81,19 +92,22 @@ func interact_with_tool(tool_name: String, selected_crop: String) -> void:
 func plant(cid: String) -> bool:
 	if crop_id != "":
 		return false
-	var cdata: Dictionary = FarmData.CROPS.get(cid, {})
+	var cdata := FarmData.get_plant(cid)
 	if cdata.is_empty():
 		return false
-	if GameState.level < int(cdata["lvl"]):
-		GameState.push_toast("%s requiere Nivel %d." % [cdata["name"], int(cdata["lvl"])], Color(1.0, 0.65, 0.35))
+	var req_lvl := int(cdata.get("lvl", 1))
+	if GameState.level < req_lvl:
+		GameState.push_toast("%s requiere Nivel %d." % [str(cdata.get("name", cid)), req_lvl], Color(1.0, 0.65, 0.35))
 		return false
-	if not GameState.spend_coins(int(cdata["cost"])):
+	var cost := int(cdata.get("cost", 4))
+	if cost > 0 and not GameState.spend_coins(cost):
 		return false
 	crop_id = cid
 	growth_progress = 0.0
 	current_stage = 0
 	is_watered = false
-	soil_mat.albedo_color = Color(0.36, 0.25, 0.15)
+	is_fertilized = false
+	soil_mat.albedo_color = Color(0.34, 0.24, 0.14)
 	_rebuild_crop_visual()
 	_spawn_burst(Color(0.55, 0.85, 0.35))
 	AudioManager.play_sfx("plant")
@@ -103,26 +117,54 @@ func water() -> void:
 	if is_watered:
 		return
 	is_watered = true
-	soil_mat.albedo_color = Color(0.20, 0.14, 0.08) # Rich dark wet soil
+	soil_mat.albedo_color = Color(0.18, 0.12, 0.07)
 	soil_mat.roughness = 0.55
 	_spawn_burst(Color(0.32, 0.78, 1.0))
 	AudioManager.play_sfx("water")
-	FloatingText.spawn(get_tree().current_scene, global_position + Vector3(0, 0.8, 0), "Regado (x2)", Color(0.45, 0.88, 1.0), 30)
+	FloatingText.spawn(get_tree().current_scene, global_position + Vector3(0, 0.8, 0), "Regado (x2)", Color(0.45, 0.88, 1.0), 28)
+
+func fertilize() -> void:
+	if is_fertilized:
+		return
+	if GameState.fertilizer_stock <= 0:
+		if not GameState.spend_coins(12):
+			return
+	else:
+		GameState.fertilizer_stock -= 1
+	is_fertilized = true
+	_spawn_burst(Color(0.52, 1.0, 0.42))
+	AudioManager.play_sfx("plant")
+	FloatingText.spawn(get_tree().current_scene, global_position + Vector3(0, 0.9, 0), "Fertilizado!", Color(0.55, 1.0, 0.45), 28)
+	GameState.state_changed.emit()
 
 func harvest() -> void:
 	if crop_id == "" or growth_progress < 1.0:
 		return
-	var cdata: Dictionary = FarmData.CROPS[crop_id]
-	var qty := int(cdata["yield"])
-	# Authentic Villa Cosecha Girasol neighbor synergy (+1 yield if adjacent to a Girasol!)
+	var cdata := FarmData.get_plant(crop_id)
+	var qty := int(cdata.get("yield", 2))
+	if is_fertilized:
+		qty += 1
+	var mutated_id := ""
+	# Check Girasol neighbor synergy (+1) AND Hybrid Mutation discovery (12 real MUTS!)
 	for p in get_tree().get_nodes_in_group("farm_plots"):
-		if p is FarmPlot and p != self and p.crop_id == "girasol":
+		if p is FarmPlot and p != self and p.crop_id != "":
 			if (p.grid_coord - grid_coord).length() <= 1.5:
-				qty += 1
-				break
-	GameState.add_harvest(crop_id, qty)
-	GameState.add_xp(int(cdata["xp"]))
-	FloatingText.spawn(get_tree().current_scene, global_position + Vector3(0, 1.2, 0), "+%d %s" % [qty, cdata["name"]], Color(1.0, 0.88, 0.28), 38)
+				if p.crop_id == "girasol":
+					qty += 1
+				var mut := FarmData.check_mutation_pair(crop_id, p.crop_id)
+				if mut != "" and randf() < 0.38:
+					mutated_id = mut
+
+	if not GameState.add_item(crop_id, qty):
+		return
+	if mutated_id != "":
+		GameState.register_mutation(mutated_id)
+		GameState.add_item(mutated_id, 1)
+		FloatingText.spawn(get_tree().current_scene, global_position + Vector3(0, 1.8, 0), "🧬 MUTACIÓN: %s!" % FarmData.get_item_name(mutated_id), Color(0.95, 0.55, 1.0), 38)
+
+	GameState.stats["harvest"] = int(GameState.stats["harvest"]) + qty
+	GameState.add_xp(int(cdata.get("xp", 2)))
+	FloatingText.spawn(get_tree().current_scene, global_position + Vector3(0, 1.2, 0), "+%d %s" % [qty, str(cdata.get("name", crop_id))], Color(1.0, 0.88, 0.28), 36)
 	_spawn_burst(Color(1.0, 0.86, 0.28))
 	AudioManager.play_sfx("harvest")
 
@@ -130,7 +172,8 @@ func harvest() -> void:
 	growth_progress = 0.0
 	current_stage = -1
 	is_watered = false
-	soil_mat.albedo_color = Color(0.36, 0.25, 0.15)
+	is_fertilized = false
+	soil_mat.albedo_color = Color(0.34, 0.24, 0.14)
 	soil_mat.roughness = 0.94
 	_clear_crop_visual()
 
@@ -145,7 +188,7 @@ func _clear_crop_visual() -> void:
 
 func _rebuild_crop_visual() -> void:
 	_clear_crop_visual()
-	var cdata: Dictionary = FarmData.CROPS.get(crop_id, {})
+	var cdata := FarmData.get_plant(crop_id)
 	if cdata.is_empty():
 		return
 	var key := "sprout" if current_stage == 0 else ("growing" if current_stage == 1 else "mature")
@@ -156,9 +199,8 @@ func _rebuild_crop_visual() -> void:
 	crop_node.position = Vector3(0, 0.16, 0)
 	add_child(crop_node)
 
-	# 4 stylized KayKit vegetation clusters per plot!
 	var sc := 0.85 if current_stage == 0 else (1.35 if current_stage == 1 else 1.85)
-	var col: Color = cdata["color"]
+	var col := FarmData.get_crop_color(crop_id)
 	var glow := 1.45 if current_stage == 2 else 0.0
 	for off in [Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5)]:
 		var inst := packed.instantiate() as Node3D
@@ -169,7 +211,7 @@ func _rebuild_crop_visual() -> void:
 		_apply_crop_shader(inst, col if current_stage >= 1 else Color(0.32, 0.65, 0.22), glow)
 
 	if current_stage == 2:
-		status_lbl.text = "★ %s LISTO ★" % str(cdata["name"]).to_upper()
+		status_lbl.text = "★ %s ★" % str(cdata.get("name", crop_id)).to_upper()
 		status_lbl.modulate = Color(1.0, 0.88, 0.28)
 		status_lbl.visible = true
 		ready_particles = GPUParticles3D.new()
@@ -209,13 +251,13 @@ func _spawn_burst(col: Color) -> void:
 	var gp := GPUParticles3D.new()
 	gp.one_shot = true
 	gp.explosiveness = 0.95
-	gp.amount = 14
-	gp.lifetime = 0.55
+	gp.amount = 12
+	gp.lifetime = 0.5
 	var pm := ParticleProcessMaterial.new()
 	pm.direction = Vector3(0, 1, 0)
 	pm.spread = 55.0
 	pm.initial_velocity_min = 1.8
-	pm.initial_velocity_max = 3.6
+	pm.initial_velocity_max = 3.4
 	pm.gravity = Vector3(0, -6.5, 0)
 	gp.process_material = pm
 	var sm := SphereMesh.new()

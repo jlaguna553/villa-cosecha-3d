@@ -28,6 +28,11 @@ var shader_mats: Array[ShaderMaterial] = []
 var telegraph_cd: float = 4.5
 var summoned: bool = false
 var attack_cd: float = 0.0
+var freeze_timer: float = 0.0
+
+func apply_freeze(secs: float) -> void:
+	freeze_timer = maxf(freeze_timer, secs)
+	FloatingText.spawn(get_tree().current_scene, global_position + Vector3(0, 2.2 * model_scale, 0), "❄ CONGELADO", Color(0.45, 0.90, 1.0), 38)
 
 func is_alive() -> bool:
 	return alive
@@ -73,7 +78,8 @@ func _ready() -> void:
 	col.position = Vector3(0, cap.height * 0.5, 0)
 	add_child(col)
 
-	var path: String = AssetRegistry.BOSSES.get(enemy_id, "") if is_boss else AssetRegistry.UNITS.get(enemy_id, AssetRegistry.UNITS["esqueleto"])
+	var boss_model_key := enemy_id if AssetRegistry.BOSSES.has(enemy_id) else "zombi_gigante"
+	var path: String = AssetRegistry.BOSSES.get(boss_model_key, AssetRegistry.BOSSES["rey_esqueleto"]) if is_boss else AssetRegistry.UNITS.get(enemy_id, AssetRegistry.UNITS["esqueleto"])
 	var packed := AssetRegistry.get_scene(path)
 	if packed != null:
 		model_root = packed.instantiate() as Node3D
@@ -108,6 +114,11 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not alive:
+		return
+	if freeze_timer > 0.0:
+		freeze_timer = maxf(0.0, freeze_timer - delta)
+		velocity.x = 0.0
+		velocity.z = 0.0
 		return
 	if not is_on_floor():
 		velocity.y -= 20.0 * delta
@@ -248,6 +259,7 @@ func _die() -> void:
 	_play("Die", true)
 	GameState.add_coins(reward_coins)
 	GameState.add_xp(55 if is_boss else 10)
+	GameState.stats["goblins"] = int(GameState.stats["goblins"]) + 1
 	FloatingText.spawn(get_tree().current_scene, global_position + Vector3(0, 2.5, 0), "+%d Monedas" % reward_coins, Color(1.0, 0.88, 0.25), 46)
 
 	if is_boss:

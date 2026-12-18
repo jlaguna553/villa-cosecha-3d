@@ -6,14 +6,13 @@ const WATER_SHADER := preload("res://shaders/water.gdshader")
 var iso_cam: IsoCamera
 var hud: FarmHud
 var torch_lights: Array[OmniLight3D] = []
-var grass_mm: MultiMeshInstance3D
 var day_mode: int = 0 # 0=Day, 1=Sunset, 2=Night
 
 func _ready() -> void:
 	_build_valley_ground()
-	_build_village_landmarks()
-	_build_farm_plots()
-	_build_multimesh_forest_and_fences()
+	_build_initial_village()
+	_build_initial_plots()
+	_build_multimesh_forest()
 	_spawn_starter_troops()
 
 	iso_cam = IsoCamera.new()
@@ -29,12 +28,11 @@ func _ready() -> void:
 	_apply_day_mode()
 
 func _build_valley_ground() -> void:
-	# Textured valley ground plane + Jolt StaticBody3D
 	var sb := StaticBody3D.new()
 	sb.collision_layer = 1
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(96, 96)
+	pm.size = Vector2(110, 110)
 	mi.mesh = pm
 	var sm := ShaderMaterial.new()
 	sm.shader = TERRAIN_SHADER
@@ -42,16 +40,16 @@ func _build_valley_ground() -> void:
 	sb.add_child(mi)
 	var col := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(96, 0.4, 96)
+	bs.size = Vector3(110, 0.4, 110)
 	col.shape = bs
 	col.position = Vector3(0, -0.2, 0)
 	sb.add_child(col)
 	add_child(sb)
 
-	# Animated Valley Stream on the East side (x = 18)
+	# Animated Valley Stream on East edge (x = 18)
 	var water := MeshInstance3D.new()
 	var wpm := PlaneMesh.new()
-	wpm.size = Vector2(7.5, 96)
+	wpm.size = Vector2(7.5, 110)
 	wpm.subdivide_width = 8
 	wpm.subdivide_depth = 32
 	water.mesh = wpm
@@ -61,18 +59,23 @@ func _build_valley_ground() -> void:
 	water.position = Vector3(18.0, 0.04, 0.0)
 	add_child(water)
 
-	# Wooden Bridge crossing the stream where enemy waves march in!
 	_spawn_prop(AssetRegistry.ENV["bridge"], Vector3(18.0, 0.12, 0.0), Vector3.ONE * 3.8, PI * 0.5)
 
-func _build_village_landmarks() -> void:
-	# Real CC0 KayKit Medieval Farm Buildings surrounding the 4x4 Farm Grid!
-	_spawn_prop(AssetRegistry.BUILDINGS["casa"],      Vector3(-12.5, 0, -10.0), Vector3.ONE * 3.6, 0.4)
-	_spawn_prop(AssetRegistry.BUILDINGS["granero"],   Vector3(-3.0,  0, -11.5), Vector3.ONE * 3.6, 0.0)
-	_spawn_prop(AssetRegistry.BUILDINGS["mercado"],   Vector3( 6.5,  0, -10.5), Vector3.ONE * 3.5, -0.4)
-	_spawn_prop(AssetRegistry.BUILDINGS["molino"],    Vector3(-13.5, 0,   2.0), Vector3.ONE * 3.8, 1.2)
-	_spawn_prop(AssetRegistry.BUILDINGS["panaderia"], Vector3(-12.0, 0,  11.0), Vector3.ONE * 3.5, 2.2)
+func _build_initial_village() -> void:
+	# Authentic interactive Villa Cosecha 3D landmarks (clicking any opens its real screen!)
+	_place_building("casa",         Vector3(-12.5, 0, -10.0))
+	_place_building("granero",      Vector3(-4.0,  0, -11.5))
+	_place_building("mercado",      Vector3( 4.5,  0, -11.0))
+	_place_building("tablon",       Vector3(10.5,  0, -10.0))
+	_place_building("molinoharina", Vector3(-13.5, 0,  -1.0))
+	_place_building("panaderia",    Vector3(-13.0, 0,   8.0))
+	_place_building("gallinero",    Vector3(-4.5,  0,  11.0))
+	_place_building("manzano",      Vector3( 3.0,  0,  11.0))
+	_place_building("estanque",     Vector3(11.0,  0,  10.0))
+	_place_building("herreria",     Vector3(-11.5, 0,  15.5))
+	_place_building("canon",        Vector3(10.5,  0,  -4.2))
+	_place_building("faro",         Vector3(10.5,  0,   4.2))
 
-	# Village Torches (automatically ignite brightly at Sunset/Night!)
 	for tp in [Vector3(-9.5, 0, -6.5), Vector3(8.5, 0, -6.5), Vector3(13.0, 0, -2.8), Vector3(13.0, 0, 2.8), Vector3(-9.5, 0, 7.5)]:
 		_spawn_prop(AssetRegistry.ENV["torch"], tp, Vector3.ONE * 1.05)
 		var l := OmniLight3D.new()
@@ -83,29 +86,32 @@ func _build_village_landmarks() -> void:
 		add_child(l)
 		torch_lights.append(l)
 
-	# Starter Defense Tower guarding the bridge
-	var tower := DefenseBuilding.new()
-	tower.building_id = "torre_calabaza"
-	tower.position = Vector3(10.5, 0, -4.5)
-	add_child(tower)
+func _place_building(btype: String, pos: Vector3) -> PlacedBuilding:
+	var b := PlacedBuilding.new()
+	b.building_type = btype
+	b.position = pos
+	add_child(b)
+	return b
 
-func _build_farm_plots() -> void:
-	# 4x4 Interactive 3D Farm Plots in the heart of Villa Cosecha
+func _build_initial_plots() -> void:
 	for gx in range(4):
 		for gz in range(4):
 			var plot := FarmPlot.new()
 			plot.grid_coord = Vector2i(gx, gz)
 			plot.position = Vector3(-4.5 + gx * 2.75, 0.0, -4.2 + gz * 2.75)
 			add_child(plot)
-			# Pre-plant 4 starter wheat plots so the valley looks immediately alive!
-			if gx == 0 and gz < 4:
+			if gx == 0:
 				plot.crop_id = "trigo"
-				plot.growth_progress = 0.65 if gz < 2 else 1.0
-				plot.current_stage = 1 if gz < 2 else 2
+				plot.growth_progress = 1.0 if gz < 2 else 0.55
+				plot.current_stage = 2 if gz < 2 else 1
+				plot._rebuild_crop_visual()
+			elif gx == 1 and gz < 2:
+				plot.crop_id = "zanahoria"
+				plot.growth_progress = 1.0
+				plot.current_stage = 2
 				plot._rebuild_crop_visual()
 
-func _build_multimesh_forest_and_fences() -> void:
-	# MultiMeshInstance3D Trees (2 KayKit variants) + Rocks + Wooden Fences
+func _build_multimesh_forest() -> void:
 	var tree_a := _extract_mesh(AssetRegistry.ENV["tree_a"])
 	var tree_b := _extract_mesh(AssetRegistry.ENV["tree_b"])
 	var rock_m := _extract_mesh(AssetRegistry.ENV["rock_a"])
@@ -120,14 +126,14 @@ func _build_multimesh_forest_and_fences() -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = tm
-		mm.instance_count = 34
-		for i in range(34):
+		mm.instance_count = 36
+		for i in range(36):
 			var ang := rng.randf_range(0, TAU)
-			var dist := rng.randf_range(19.5, 38.0)
+			var dist := rng.randf_range(21.5, 42.0)
 			var tx := cos(ang) * dist
 			var tz := sin(ang) * dist
 			if absf(tx - 18.0) < 5.0 or (absf(tz) < 3.8 and tx > 10.0):
-				tz += 9.0
+				tz += 9.5
 			var sc := rng.randf_range(2.6, 4.0)
 			mm.set_instance_transform(i, Transform3D(Basis.from_euler(Vector3(0, rng.randf_range(0, TAU), 0)).scaled(Vector3.ONE * sc), Vector3(tx, 0, tz)))
 		mmi.multimesh = mm
@@ -138,41 +144,25 @@ func _build_multimesh_forest_and_fences() -> void:
 		var rmm := MultiMesh.new()
 		rmm.transform_format = MultiMesh.TRANSFORM_3D
 		rmm.mesh = rock_m
-		rmm.instance_count = 20
-		for i in range(20):
+		rmm.instance_count = 18
+		for i in range(18):
 			var ang := rng.randf_range(0, TAU)
-			var dist := rng.randf_range(16.0, 34.0)
+			var dist := rng.randf_range(19.0, 36.0)
 			var sc := rng.randf_range(1.6, 2.8)
 			rmm.set_instance_transform(i, Transform3D(Basis.from_euler(Vector3(0, rng.randf_range(0, TAU), 0)).scaled(Vector3.ONE * sc), Vector3(cos(ang) * dist, 0, sin(ang) * dist)))
 		rmmi.multimesh = rmm
 		add_child(rmmi)
 
-	# Stylized Wooden Fence Perimeter around the farm fields via MultiMeshInstance3D
-	var fence_m := _extract_mesh(AssetRegistry.ENV["fence_wood"])
-	if fence_m != null:
-		var fmmi := MultiMeshInstance3D.new()
-		var fmm := MultiMesh.new()
-		fmm.transform_format = MultiMesh.TRANSFORM_3D
-		fmm.mesh = fence_m
-		var pts: Array[Transform3D] = []
-		for i in range(7):
-			pts.append(Transform3D(Basis().scaled(Vector3.ONE * 1.9), Vector3(-7.0 + i * 2.4, 0, 7.6)))
-			pts.append(Transform3D(Basis().scaled(Vector3.ONE * 1.9), Vector3(-7.0 + i * 2.4, 0, -7.2)))
-		fmm.instance_count = pts.size()
-		for i in range(pts.size()):
-			fmm.set_instance_transform(i, pts[i])
-		fmmi.multimesh = fmm
-		add_child(fmmi)
-
 func _spawn_starter_troops() -> void:
-	spawn_troop("caballero", Vector3(8.5, 0.2, 2.5), true)
-	spawn_troop("arquero", Vector3(8.5, 0.2, -1.5), true)
+	spawn_troop("campesino", Vector3(7.5, 0.2, 2.0), true)
+	spawn_troop("arquera", Vector3(7.5, 0.2, -1.8), true)
 
 func spawn_troop(troop_id: String, pos: Vector3, free_unit: bool = false) -> void:
 	var tdata: Dictionary = FarmData.TROOPS.get(troop_id, {})
 	if tdata.is_empty():
 		return
-	if not free_unit and not GameState.spend_coins(int(tdata["cost"])):
+	var cost := int(tdata.get("cost", 80))
+	if not free_unit and not GameState.spend_coins(cost):
 		return
 	var u := UnitTroop.new()
 	u.troop_id = troop_id
@@ -180,26 +170,45 @@ func spawn_troop(troop_id: String, pos: Vector3, free_unit: bool = false) -> voi
 	add_child(u)
 	if not free_unit:
 		AudioManager.play_sfx("build")
-		GameState.push_toast("¡%s reclutado para defender Villa Cosecha!" % tdata["name"], Color(0.55, 0.92, 1.0))
+		GameState.push_toast("¡Tropa reclutada: %s!" % str(tdata.get("name", troop_id)), Color(0.55, 0.92, 1.0))
 
-func spawn_wave(with_boss: bool = false) -> void:
-	AudioManager.play_sfx("boss" if with_boss else "hit")
+func spawn_wave(boss_idx: int = -1) -> void:
+	AudioManager.play_sfx("boss" if boss_idx >= 0 else "hit")
 	var count := 3 + mini(5, GameState.wave)
 	for i in range(count):
 		var e := WaveEnemy.new()
 		e.setup_minion("esqueleto" if i % 2 == 0 else "goblin", GameState.wave)
 		e.position = Vector3(23.0 + i * 1.8, 0.3, randf_range(-2.6, 2.6))
 		add_child(e)
-	if with_boss:
-		var bdata: Dictionary = FarmData.BOSSES[(GameState.wave - 1) % FarmData.BOSSES.size()]
+	if boss_idx >= 0:
+		var bdata: Dictionary = FarmData.BOSSES[boss_idx % FarmData.BOSSES.size()]
 		var boss := WaveEnemy.new()
 		boss.setup_boss(bdata, GameState.wave)
 		boss.position = Vector3(25.5, 0.4, 0.0)
 		add_child(boss)
 		iso_cam.focus_dramatic(boss.position)
-		GameState.push_toast("¡ALERTA DE JEFE! %s emerge cruzando el puente!" % bdata["name"], Color(1.0, 0.38, 0.28))
+		GameState.push_toast("¡ALERTA DE JEFE! %s cruza el puente hacia Villa Cosecha." % bdata["name"], Color(1.0, 0.38, 0.28))
 	else:
 		GameState.push_toast("¡Oleada %d en camino por el puente del Este!" % GameState.wave, Color(1.0, 0.78, 0.35))
+
+func cast_ice_freeze() -> void:
+	if not GameState.spend_coins(45):
+		return
+	AudioManager.play_sfx("water")
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is WaveEnemy and e.is_alive():
+			e.apply_freeze(5.0)
+	GameState.push_toast("❄ ¡Hielo Congelante! Todos los enemigos y el Boss congelados 5s.", Color(0.45, 0.92, 1.0))
+
+func cast_rocket_barrage() -> void:
+	if not GameState.spend_coins(60):
+		return
+	AudioManager.play_sfx("crit")
+	iso_cam.trigger_shake(0.30)
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is WaveEnemy and e.is_alive():
+			e.take_damage(95 + GameState.level * 12, true)
+	GameState.push_toast("🚀 ¡Lluvia de Cohetes! Daño masivo perfora-armadura a toda la horda.", Color(1.0, 0.55, 0.22))
 
 func cycle_day_night() -> void:
 	day_mode = (day_mode + 1) % 3
@@ -211,21 +220,21 @@ func _apply_day_mode() -> void:
 	var env := ($WorldEnvironment as WorldEnvironment).environment
 	var sky := env.sky.sky_material as ProceduralSkyMaterial
 	match day_mode:
-		0: # Calibrated Warm Day (ACES, no overexposure)
+		0:
 			sun.light_color = Color(1.0, 0.945, 0.839)
 			sun.light_energy = 1.10
 			env.ambient_light_color = Color(0.58, 0.68, 0.84)
 			env.ambient_light_energy = 0.40
 			sky.sky_top_color = Color(0.16, 0.38, 0.72)
 			sky.sky_horizon_color = Color(0.54, 0.66, 0.80)
-		1: # Golden Sunset
+		1:
 			sun.light_color = Color(1.0, 0.56, 0.26)
 			sun.light_energy = 0.92
 			env.ambient_light_color = Color(0.75, 0.52, 0.42)
 			env.ambient_light_energy = 0.34
 			sky.sky_top_color = Color(0.24, 0.20, 0.42)
 			sky.sky_horizon_color = Color(0.92, 0.50, 0.28)
-		2: # Deep Blue Night (Torches & Calabaza x2!)
+		2:
 			sun.light_color = Color(0.36, 0.52, 0.86)
 			sun.light_energy = 0.42
 			env.ambient_light_color = Color(0.24, 0.34, 0.58)
@@ -241,25 +250,46 @@ func _apply_quality(q: String) -> void:
 	sun.directional_shadow_max_distance = 75.0 if q == "high" else 42.0
 
 func _on_world_clicked(hit_pos: Vector3, collider: Object) -> void:
-	# 1. Click directly on Enemy / Boss -> Heroic click strike!
+	# 1. Click Enemy / Boss -> Heroic strike using forged Weapon + Talents + Furia!
 	if collider is WaveEnemy and collider.is_alive():
-		collider.take_damage(24 + GameState.level * 5, false)
+		collider.take_damage(GameState.get_click_damage(), false)
 		iso_cam.trigger_shake(0.08)
 		return
-	# 2. Click on Farm Plot -> Plant / Water / Harvest
+	# 2. Click Farm Plot -> Plant / Water / Fertilize / Harvest
 	if collider is FarmPlot:
 		collider.interact_with_tool(GameState.active_tool, GameState.selected_crop)
 		return
-	# 3. Build Mode on open ground
+	# 3. Click ANY 3D Placed Building -> Collect if ready OR open its full management modal!
+	if collider is PlacedBuilding:
+		if collider.is_ready:
+			collider.collect_output()
+		else:
+			hud.open_building_inspector(collider)
+		return
+	# 4. Plow a new 3D Farm Plot anywhere on owned valley land!
+	if GameState.active_tool == "plow":
+		var max_bound := 13.5 + float(GameState.land_expansions) * 3.5
+		if absf(hit_pos.x) > max_bound or absf(hit_pos.z) > max_bound:
+			GameState.push_toast("Terreno bloqueado. Expande tu valle en el menú Construir.", Color(1.0, 0.58, 0.35))
+			return
+		if GameState.spend_coins(15):
+			var gx := int(round(hit_pos.x / 2.75))
+			var gz := int(round(hit_pos.z / 2.75))
+			var plot := FarmPlot.new()
+			plot.grid_coord = Vector2i(gx, gz)
+			plot.position = Vector3(gx * 2.75, 0.0, gz * 2.75)
+			add_child(plot)
+			AudioManager.play_sfx("plant")
+			GameState.push_toast("¡Nueva parcela arada!", Color(0.55, 1.0, 0.65))
+		return
+	# 5. Build ANY of the 100+ Villa Cosecha buildings on the 3D terrain!
 	if GameState.active_tool == "build":
-		var bdata: Dictionary = FarmData.BUILDINGS.get(GameState.selected_building, {})
-		if not bdata.is_empty() and GameState.spend_coins(int(bdata["cost"])):
-			var b := DefenseBuilding.new()
-			b.building_id = GameState.selected_building
-			b.position = Vector3(hit_pos.x, 0.0, hit_pos.z)
-			add_child(b)
+		var binfo: Dictionary = FarmData.BUILD.get(GameState.selected_building, {})
+		var cost := int(binfo.get("cost", 85))
+		if GameState.spend_coins(cost):
+			_place_building(GameState.selected_building, Vector3(hit_pos.x, 0.0, hit_pos.z))
 			AudioManager.play_sfx("build")
-			GameState.push_toast("¡Construido: %s!" % bdata["name"], Color(0.55, 1.0, 0.65))
+			GameState.push_toast("¡Construido: %s!" % str(binfo.get("name", GameState.selected_building)), Color(0.55, 1.0, 0.65))
 
 func _spawn_prop(path: String, pos: Vector3, sc: Vector3, rot_y: float = 0.0) -> void:
 	var p := AssetRegistry.get_scene(path)
