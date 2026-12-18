@@ -18,7 +18,7 @@ func _ready() -> void:
 		var win := JavaScriptBridge.get_interface("window")
 		if win != null:
 			win._godotReceive = _js_cb
-			JavaScriptBridge.eval("window.godotReady = true; if(window.onGodotReady) window.onGodotReady();")
+			JavaScriptBridge.eval("window.godotReady = true; if(typeof window.onGodotReady==='function'){window.onGodotReady();}", true)
 
 func register_world(w: Node) -> void:
 	world_ref = w
@@ -35,8 +35,8 @@ func send_to_web(event_type: String, payload: Dictionary) -> void:
 	if not OS.has_feature("web"):
 		return
 	var json_str := JSON.stringify(payload)
-	var js := "if(window.onGodotEvent){window.onGodotEvent(%s, %s);}" % [JSON.stringify(event_type), json_str]
-	JavaScriptBridge.eval(js)
+	var js := "if(typeof window.onGodotEvent==='function'){window.onGodotEvent(%s, %s);}" % [JSON.stringify(event_type), json_str]
+	JavaScriptBridge.eval(js, true)
 
 func push_state_sync() -> void:
 	var boss_data: Dictionary = {}

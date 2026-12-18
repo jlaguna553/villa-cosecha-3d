@@ -38,15 +38,20 @@
     }
   };
 
-  window.onGodotReady = function () {
+  window.hideLoadingScreen = function () {
     const ld = document.getElementById('loading');
-    if (ld) {
-      ld.style.opacity = '0';
-      setTimeout(() => ld.remove(), 350);
-    }
+    if (!ld || ld.dataset.closing === '1') return;
+    ld.dataset.closing = '1';
+    ld.classList.add('out');
+    ld.style.pointerEvents = 'none';
+    setTimeout(() => { if (ld.parentNode) ld.remove(); }, 550);
+  };
+
+  window.onGodotReady = function () {
+    window.hideLoadingScreen();
     while (queue.length) {
       const [a, p] = queue.shift();
-      window._godotReceive(a, p);
+      if (typeof window._godotReceive === 'function') window._godotReceive(a, p);
     }
     window.godotSend('request_sync');
   };

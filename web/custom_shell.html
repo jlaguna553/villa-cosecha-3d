@@ -15,6 +15,7 @@
     #ui-overlay button, #ui-overlay .pill, #ui-overlay #nav, #ui-overlay .sheet.on, #ui-overlay .sheet.on .sheet-card, #ui-overlay .placebar.on, #ui-overlay .boss-hud.on { pointer-events: auto; }
     #hud, #qtrack, #rcol, #toasts, #boss-hud, #brush { pointer-events: none; }
     #hud .pill, #qtrack button, #rcol button { pointer-events: auto; }
+    #loading .ld-bar i { animation: none !important; width: 4%; transition: width 0.2s ease; }
     .boss-hud { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); z-index: 15; display: none; }
     .boss-hud.on { display: block; }
   </style>
@@ -30,8 +31,8 @@
       <div class="ld-sun"></div>
       <div class="ld-logo">🌻</div>
       <h1>Villa Cosecha 3D</h1>
-      <div class="ld-bar"><i></i></div>
-      <p>Cargando mundo 3D y regando los cultivos…</p>
+      <div class="ld-bar"><i id="ld-fill"></i></div>
+      <p id="ld-status">Iniciando motor 3D…</p>
     </div>
 
     <div id="hud">
@@ -83,9 +84,35 @@
   <script src="$GODOT_URL"></script>
   <script>
     const GODOT_CONFIG = $GODOT_CONFIG;
+    const ldFill = document.getElementById('ld-fill');
+    const ldStatus = document.getElementById('ld-status');
     const engine = new Engine(GODOT_CONFIG);
-    engine.startGame({ canvas: document.getElementById('canvas') }).catch((err) => {
+    engine.startGame({
+      canvas: document.getElementById('canvas'),
+      onProgress: function (current, total) {
+        if (total > 0) {
+          const pct = Math.min(99, Math.round((current / total) * 100));
+          if (ldFill) ldFill.style.width = pct + '%';
+          if (ldStatus) {
+            const curMB = (current / 1048576).toFixed(1);
+            const totMB = (total / 1048576).toFixed(1);
+            ldStatus.textContent = 'Cargando mundo 3D… ' + pct + '% (' + curMB + ' / ' + totMB + ' MB)';
+          }
+        } else {
+          if (ldStatus) ldStatus.textContent = 'Compilando motor WebGL2…';
+        }
+      }
+    }).then(function () {
+      if (ldFill) ldFill.style.width = '100%';
+      if (ldStatus) ldStatus.textContent = '¡Listo! Entrando a la villa…';
+      setTimeout(function () {
+        if (window.hideLoadingScreen) window.hideLoadingScreen();
+      }, 250);
+    }).catch(function (err) {
       console.error('Godot WebGL2 boot error:', err);
+      if (ldStatus) {
+        ldStatus.innerHTML = 'Error al iniciar WebGL2: ' + String(err && err.message ? err.message : err) + '<br><button class="btn small" style="margin-top:10px" onclick="location.reload()">Reintentar</button>';
+      }
     });
   </script>
 </body>
