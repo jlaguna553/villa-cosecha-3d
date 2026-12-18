@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261218d">
   <style>
     html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: #1c2838; }
     #canvas { position: fixed; inset: 0; width: 100vw !important; height: 100vh !important; z-index: 0; display: block; outline: none; }
@@ -80,15 +80,17 @@
     <div id="sheet" class="sheet"><div class="sheet-card"><button id="sheet-close" class="x">✕</button><div id="sheet-body"></div></div></div>
   </div>
 
-  <script src="godot-bridge.js"></script>
+  <script src="godot-bridge.js?v=20261218d"></script>
   <script src="$GODOT_URL"></script>
   <script>
     const GODOT_CONFIG = $GODOT_CONFIG;
+    GODOT_CONFIG.mainPack = "index.pck?v=20261218d";
     const ldFill = document.getElementById('ld-fill');
     const ldStatus = document.getElementById('ld-status');
     const engine = new Engine(GODOT_CONFIG);
     engine.startGame({
       canvas: document.getElementById('canvas'),
+      mainPack: "index.pck?v=20261218d",
       onProgress: function (current, total) {
         if (total > 0) {
           const pct = Math.min(99, Math.round((current / total) * 100));
