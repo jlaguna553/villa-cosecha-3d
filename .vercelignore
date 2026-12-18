@@ -1,0 +1,11 @@
+.godot/
+assets/
+scenes/
+scripts/
+shaders/
+tools/
+project.godot
+export_presets.cfg
+icon.svg
+icon.svg.import
+README.md
